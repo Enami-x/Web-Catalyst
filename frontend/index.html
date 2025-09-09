@@ -3,46 +3,686 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>EduTrack</title>
-    <link rel="stylesheet" href="styles.css">
+    <title>EduTrack - Student Learning Portal</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            transition: background-color 0.3s ease, color 0.3s ease;
+        }
+        .modal-backdrop {
+            background-color: rgba(0,0,0,0.5);
+        }
+        /* Simple fade-in animation for modals */
+        @keyframes fade-in-up {
+            from { opacity: 0; transform: translateY(20px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .animate-fade-in-up {
+            animation: fade-in-up 0.3s ease-out forwards;
+        }
+    </style>
 </head>
 <body>
-    <div class="container">
-        <h1>EduTrack - Student Portal</h1>
+    <!-- App content will be injected here by JavaScript -->
+    <div id="app-root"></div>
+    
+    <!-- Modals will be injected here -->
+    <div id="modal-root"></div>
 
-        <div id="auth-section">
-            <h2>Login / Signup</h2>
-            <form id="auth-form">
-                <input type="text" id="name" placeholder="Name (for signup)">
-                <input type="email" id="email" placeholder="Email" required>
-                <input type="password" id="password" placeholder="Password" required>
-                <select id="role">
-                    <option value="student">Student</option>
-                    <option value="teacher">Teacher</option>
-                </select>
-                <button type="submit" id="submit-btn">Login</button>
-            </form>
-            <p id="toggle-text">Don't have an account? <a href="#" id="toggle-link">Signup here</a></p>
-        </div>
+    <script type="module">
+        // --- API Configuration ---
+        const API_BASE_URL = 'http://localhost:5000/api';
 
-        <div id="dashboard-section" style="display:none;">
-            <h2 id="dashboard-header"></h2>
-            <p>Welcome, <span id="user-name"></span>!</p>
-            <button id="logout-btn">Logout</button>
+        // --- MOCK DATA ---
+        const mockData = {
+            materials: [
+                { id: 1, title: "Introduction to AI", subject: "Computer Science", views: "512", readTime: "30", type: "PDF", content: "This document covers the fundamental concepts of Artificial Intelligence, including machine learning, neural networks, and natural language processing." },
+                { id: 2, title: "Expert Sales Techniques", subject: "Business", views: "600", readTime: "25", type: "Video", content: "A video series on advanced sales strategies, negotiation tactics, and building long-term client relationships." },
+                { id: 3, title: "Advanced Web Development", subject: "Development", views: "1.2k", readTime: "45", type: "Article", content: "An in-depth article exploring modern web development frameworks, performance optimization, and security best practices." },
+                { id: 4, title: "Database Fundamentals", subject: "Information", views: "870", readTime: "35", type: "PDF", content: "Learn the basics of database design, SQL queries, and data management in this comprehensive guide." }
+            ],
+            assignments: [
+                 { id: 1, title: "Calculus Quiz 1", dueDate: "Sept 10, 2025", status: 'In Progress', subject: 'Mathematics', details: 'A short quiz on differential calculus. Covers chapters 1-3.' },
+                 { id: 2, title: "History Essay", dueDate: "Sept 12, 2025", status: 'Upcoming', subject: 'Social Studies', details: 'A 1000-word essay on the impact of the Industrial Revolution. Please include at least 5 primary sources.' },
+                 { id: 3, title: "Physics Lab Report", dueDate: "Sept 15, 2025", status: 'Upcoming', subject: 'Science', details: 'Submit your lab report for the "Projectile Motion" experiment.'},
+                 { id: 4, title: "Market Research", dueDate: "June 14, 2025", status: 'Completed', subject: 'Business', details: 'Analysis of the current market trends for consumer electronics. Grade: A-'}
+            ]
+        };
 
-            <div id="student-content" style="display:none;">
-                <h3>Doubt Assistant</h3>
-                <input type="text" id="student-question" placeholder="Ask your question...">
-                <button id="ask-btn">Ask</button>
-                <div id="answer-container"></div>
+        // --- GLOBAL STATE ---
+        const state = {
+            user: null,
+            isLoading: true,
+            activeView: 'dashboard',
+            theme: localStorage.getItem('theme') || 'dark',
+            modal: {
+                isOpen: false,
+                content: ''
+            },
+            auth: {
+                isLoginMode: true,
+                error: '',
+                loading: false,
+            },
+            ai: {
+                question: '',
+                answer: '',
+                loading: false,
+                error: ''
+            }
+        };
+
+        // --- ICONS ---
+        const icons = {
+            home: `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>`,
+            bookOpen: `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>`,
+            edit: `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>`,
+            bot: `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2"/><path d="M20 14h2"/><path d="M15 13v2"/><path d="M9 13v2"/></svg>`,
+            user: `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>`,
+            logOut: `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" x2="9" y1="12" y2="12"/></svg>`,
+            uploadCloud: `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242"/><path d="M12 12v9"/><path d="m16 16-4-4-4 4"/></svg>`,
+            plusCircle: `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10" /><line x1="12" y1="8" x2="12" y2="16" /><line x1="8" y1="12" x2="16" y2="12" /></svg>`,
+            x: `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>`,
+            sun: `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m4.93 19.07 1.41-1.41"/><path d="m17.66 6.34 1.41-1.41"/></svg>`,
+            moon: `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>`
+        };
+
+        // --- THEME HELPER ---
+        const applyTheme = () => {
+            const body = document.body;
+            if (state.theme === 'dark') {
+                body.classList.add('bg-gray-900', 'text-gray-200');
+                body.classList.remove('bg-gray-100', 'text-gray-800');
+            } else {
+                body.classList.add('bg-gray-100', 'text-gray-800');
+                body.classList.remove('bg-gray-900', 'text-gray-200');
+            }
+        };
+
+        // --- TEMPLATE COMPONENTS ---
+        
+        const AuthScreen = () => `
+            <div class="flex items-center justify-center min-h-screen">
+                <div class="w-full max-w-md p-8 space-y-8 ${state.theme === 'dark' ? 'bg-gray-800' : 'bg-white shadow-lg'} rounded-xl">
+                    <div class="text-center">
+                        <h1 class="text-3xl font-bold ${state.theme === 'dark' ? 'text-white' : 'text-gray-900'}">EduTrack</h1>
+                        <p class="mt-2 ${state.theme === 'dark' ? 'text-gray-400' : 'text-gray-600'}">${state.auth.isLoginMode ? 'Welcome back!' : 'Create your account'}</p>
+                    </div>
+                    <form id="auth-form" class="space-y-6">
+                        ${!state.auth.isLoginMode ? `<input name="name" type="text" required class="w-full px-4 py-3 ${state.theme === 'dark' ? 'text-gray-200 bg-gray-700 border-gray-600' : 'text-gray-800 bg-gray-50 border-gray-300'} rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500" placeholder="Full Name" />` : ''}
+                        <input name="email" type="email" required class="w-full px-4 py-3 ${state.theme === 'dark' ? 'text-gray-200 bg-gray-700 border-gray-600' : 'text-gray-800 bg-gray-50 border-gray-300'} rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500" placeholder="Email address" />
+                        <input name="password" type="password" required class="w-full px-4 py-3 ${state.theme === 'dark' ? 'text-gray-200 bg-gray-700 border-gray-600' : 'text-gray-800 bg-gray-50 border-gray-300'} rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500" placeholder="Password" />
+                        ${!state.auth.isLoginMode ? `
+                            <select name="role" required class="w-full px-4 py-3 ${state.theme === 'dark' ? 'text-gray-200 bg-gray-700 border-gray-600' : 'text-gray-800 bg-gray-50 border-gray-300'} rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+                                <option value="student">I am a Student</option>
+                                <option value="teacher">I am a Teacher</option>
+                            </select>` : ''}
+                        ${state.auth.error ? `<p class="text-sm text-red-500">${state.auth.error}</p>` : ''}
+                        <button type="submit" ${state.auth.loading ? 'disabled' : ''} class="w-full py-3 font-semibold text-white bg-blue-600 rounded-lg hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 disabled:bg-blue-400">
+                            ${state.auth.loading ? 'Processing...' : (state.auth.isLoginMode ? 'Log In' : 'Sign Up')}
+                        </button>
+                    </form>
+                    <p class="text-sm text-center ${state.theme === 'dark' ? 'text-gray-400' : 'text-gray-600'}">
+                        ${state.auth.isLoginMode ? "Don't have an account?" : "Already have an account?"}
+                        <button data-action="toggle-auth-mode" class="font-medium text-blue-500 hover:underline">
+                            ${state.auth.isLoginMode ? 'Sign up' : 'Log in'}
+                        </button>
+                    </p>
+                </div>
             </div>
+        `;
 
-            <div id="teacher-content" style="display:none;">
-                <h3>Teacher Dashboard</h3>
-                <p>Welcome, teacher! Your tools and resources will go here.</p>
+        const Sidebar = () => {
+            const navItems = [
+                { id: 'dashboard', icon: icons.home, label: 'Dashboard' },
+                { id: 'materials', icon: icons.bookOpen, label: 'Materials' },
+                { id: 'assignments', icon: icons.edit, label: 'Assignments' },
+                { id: 'ai-assistant', icon: icons.bot, label: 'AI Assistant' },
+                { id: 'profile', icon: icons.user, label: 'Profile' },
+            ];
+            return `
+                <div class="${state.theme === 'dark' ? 'bg-gray-800' : 'bg-white border-r border-gray-200'} shadow-md flex-col p-4 hidden md:flex">
+                    <div class="text-center py-4 mb-8">
+                        <h1 class="text-2xl font-bold text-blue-500">EduTrack</h1>
+                    </div>
+                    <div class="flex items-center mb-8 p-2">
+                        <img src="https://i.pravatar.cc/150?u=${state.user.id}" alt="User Avatar" class="w-12 h-12 rounded-full mr-4" />
+                        <div>
+                            <h3 class="font-semibold ${state.theme === 'dark' ? 'text-white' : 'text-gray-900'}">${state.user.name}</h3>
+                            <p class="text-sm ${state.theme === 'dark' ? 'text-gray-400' : 'text-gray-600'} capitalize">${state.user.role}</p>
+                        </div>
+                    </div>
+                    <nav class="flex-1 space-y-2">
+                        ${navItems.map(item => `
+                            <button data-action="navigate" data-view="${item.id}" class="w-full flex items-center px-4 py-3 text-left rounded-lg transition-colors ${state.activeView === item.id ? 'bg-blue-500 text-white' : (state.theme === 'dark' ? 'text-gray-300 hover:bg-gray-700' : 'text-gray-600 hover:bg-gray-100')}">
+                                <span class="mr-3">${item.icon}</span>
+                                ${item.label}
+                            </button>
+                        `).join('')}
+                    </nav>
+                    <div class="mt-auto border-t ${state.theme === 'dark' ? 'border-gray-700' : 'border-gray-200'} pt-4 space-y-2">
+                         <button data-action="toggle-theme" class="w-full flex items-center px-4 py-3 text-left rounded-lg transition-colors ${state.theme === 'dark' ? 'text-gray-300 hover:bg-gray-700' : 'text-gray-600 hover:bg-gray-100'}">
+                            <span class="mr-3">${state.theme === 'dark' ? icons.sun : icons.moon}</span>
+                            <span>${state.theme === 'dark' ? 'Light Mode' : 'Dark Mode'}</span>
+                        </button>
+                        <button data-action="logout" class="w-full flex items-center px-4 py-3 text-left rounded-lg transition-colors ${state.theme === 'dark' ? 'text-gray-300 hover:bg-gray-700' : 'text-gray-600 hover:bg-gray-100'}">
+                            ${icons.logOut}
+                            <span class="ml-3">Logout</span>
+                        </button>
+                    </div>
+                </div>
+            `;
+        };
+        
+        const MaterialCard = (material) => `
+            <div data-action="show-material-details" data-id="${material.id}" class="${state.theme === 'dark' ? 'bg-gray-800' : 'bg-white'} p-6 rounded-lg shadow-sm hover:shadow-lg hover:-translate-y-1 transition-all cursor-pointer">
+                <div class="mb-4 ${state.theme === 'dark' ? 'bg-gray-700' : 'bg-blue-50'} h-32 rounded-lg flex items-center justify-center">
+                    <span class="text-blue-500 text-4xl">${icons.bookOpen}</span>
+                </div>
+                <h4 class="font-bold text-lg ${state.theme === 'dark' ? 'text-white' : 'text-gray-900'}">${material.title}</h4>
+                <p class="text-sm ${state.theme === 'dark' ? 'text-gray-400' : 'text-gray-600'} mb-4">${material.subject}</p>
+                <div class="flex justify-between items-center text-sm ${state.theme === 'dark' ? 'text-gray-500' : 'text-gray-500'}">
+                    <span>${material.views} views</span>
+                    <span>${material.readTime} mins read</span>
+                </div>
             </div>
-        </div>
-    </div>
-    <script src="script.js"></script>
+        `;
+
+        const AssignmentItem = (assignment) => `
+            <div data-action="show-assignment-details" data-id="${assignment.id}" class="p-4 ${state.theme === 'dark' ? 'bg-gray-800 hover:bg-gray-700' : 'bg-white hover:bg-gray-50'} border-l-4 border-blue-500 rounded-r-lg cursor-pointer">
+                <p class="font-semibold ${state.theme === 'dark' ? 'text-white' : 'text-gray-900'}">${assignment.title}</p>
+                <p class="text-sm ${state.theme === 'dark' ? 'text-gray-400' : 'text-gray-600'}">Due: ${assignment.dueDate}</p>
+            </div>
+        `;
+        
+        const StudentDashboard = () => `
+            <div>
+                <h2 class="text-3xl font-bold ${state.theme === 'dark' ? 'text-white' : 'text-gray-900'} mb-2">Welcome, ${state.user.name.split(' ')[0]}!</h2>
+                <p class="${state.theme === 'dark' ? 'text-gray-400' : 'text-gray-600'} mb-8">Let's continue your learning journey today.</p>
+                <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
+                    <div class="lg:col-span-2">
+                        <h3 class="text-xl font-semibold mb-4 ${state.theme === 'dark' ? 'text-gray-300' : 'text-gray-800'}">Recent Materials</h3>
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                            ${mockData.materials.map(MaterialCard).join('')}
+                        </div>
+                    </div>
+                    <div>
+                        <div class="${state.theme === 'dark' ? 'bg-gray-800' : 'bg-white'} p-6 rounded-lg shadow-sm">
+                            <h3 class="text-xl font-semibold mb-4 ${state.theme === 'dark' ? 'text-gray-300' : 'text-gray-800'}">Upcoming Assignments</h3>
+                            <div class="space-y-4">
+                                ${mockData.assignments.filter(a => a.status !== 'Completed').map(AssignmentItem).join('')}
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        `;
+        
+        const TeacherDashboard = () => `
+            <div>
+                <h2 class="text-3xl font-bold ${state.theme === 'dark' ? 'text-white' : 'text-gray-900'} mb-2">Teacher Dashboard</h2>
+                <p class="${state.theme === 'dark' ? 'text-gray-400' : 'text-gray-600'} mb-8">Manage your courses and students, ${state.user.name}.</p>
+                <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
+                    <div class="lg:col-span-2 ${state.theme === 'dark' ? 'bg-gray-800' : 'bg-white'} p-6 rounded-lg shadow-sm">
+                        <h3 class="text-xl font-semibold mb-4 ${state.theme === 'dark' ? 'text-gray-300' : 'text-gray-800'}">Quick Actions</h3>
+                        <div class="flex flex-col sm:flex-row space-y-4 sm:space-y-0 sm:space-x-4 mb-6">
+                            <button data-action="navigate" data-view="materials" class="flex-1 flex items-center justify-center p-4 bg-blue-600 text-white rounded-lg hover:bg-blue-700">
+                                ${icons.uploadCloud}<span class="ml-2">Upload Material</span>
+                            </button>
+                            <button data-action="navigate" data-view="assignments" class="flex-1 flex items-center justify-center p-4 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700">
+                                ${icons.plusCircle}<span class="ml-2">Create Assignment</span>
+                            </button>
+                        </div>
+                        <h3 class="text-xl font-semibold mb-4 ${state.theme === 'dark' ? 'text-gray-300' : 'text-gray-800'}">Recent Submissions</h3>
+                        <p class="${state.theme === 'dark' ? 'text-gray-500' : 'text-gray-500'}">No new submissions yet.</p>
+                    </div>
+                     <div class="${state.theme === 'dark' ? 'bg-gray-800' : 'bg-white'} p-6 rounded-lg shadow-sm">
+                         <h3 class="text-xl font-semibold mb-4 ${state.theme === 'dark' ? 'text-gray-300' : 'text-gray-800'}">Class Schedule</h3>
+                         <p class="${state.theme === 'dark' ? 'text-gray-500' : 'text-gray-500'}">No events scheduled.</p>
+                    </div>
+                </div>
+            </div>
+        `;
+        
+        const StudentMaterials = () => `
+            <div>
+                 <h2 class="text-3xl font-bold ${state.theme === 'dark' ? 'text-white' : 'text-gray-900'} mb-2">Study Materials</h2>
+                 <p class="${state.theme === 'dark' ? 'text-gray-400' : 'text-gray-600'} mb-8">Browse and download resources uploaded by your teachers.</p>
+                 <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                    ${mockData.materials.map(MaterialCard).join('')}
+                 </div>
+            </div>
+        `;
+        
+        const TeacherMaterials = () => `
+             <div>
+                 <h2 class="text-3xl font-bold ${state.theme === 'dark' ? 'text-white' : 'text-gray-900'} mb-2">Manage Materials</h2>
+                 <p class="${state.theme === 'dark' ? 'text-gray-400' : 'text-gray-600'} mb-8">Upload, edit, or delete study materials for your students.</p>
+                 <button data-action="show-upload-material-modal" class="mb-8 inline-flex items-center px-6 py-3 bg-blue-500 text-white font-semibold rounded-lg hover:bg-blue-600">
+                     ${icons.uploadCloud} <span class="ml-2">Upload New Material</span>
+                 </button>
+                 <div class="${state.theme === 'dark' ? 'bg-gray-800' : 'bg-white'} rounded-lg shadow-sm p-6">
+                    <h3 class="text-xl font-semibold mb-4 ${state.theme === 'dark' ? 'text-gray-300' : 'text-gray-800'}">Uploaded Materials</h3>
+                     <div class="space-y-4">
+                        ${mockData.materials.map(m => `
+                             <div class="flex items-center justify-between p-4 ${state.theme === 'dark' ? 'bg-gray-700' : 'bg-gray-50'} rounded-lg flex-wrap">
+                                <div class="mb-2 sm:mb-0">
+                                    <p class="font-semibold ${state.theme === 'dark' ? 'text-white' : 'text-gray-900'}">${m.title}</p>
+                                    <p class="text-sm ${state.theme === 'dark' ? 'text-gray-400' : 'text-gray-600'}">${m.subject}</p>
+                                </div>
+                                <div class="flex space-x-4">
+                                    <button class="text-blue-400 hover:text-blue-300 text-sm font-semibold">Edit</button>
+                                    <button class="text-red-500 hover:text-red-400 text-sm font-semibold">Delete</button>
+                                </div>
+                             </div>
+                        `).join('')}
+                     </div>
+                 </div>
+            </div>
+        `;
+
+        const StudentAssignments = () => {
+            const inProgress = mockData.assignments.filter(a => a.status === 'In Progress');
+            const upcoming = mockData.assignments.filter(a => a.status === 'Upcoming');
+            const completed = mockData.assignments.filter(a => a.status === 'Completed');
+            return `
+                 <div>
+                    <h2 class="text-3xl font-bold ${state.theme === 'dark' ? 'text-white' : 'text-gray-900'} mb-2">Assignments</h2>
+                    <p class="${state.theme === 'dark' ? 'text-gray-400' : 'text-gray-600'} mb-8">Complete quizzes and submit your work here.</p>
+                    <div class="space-y-8">
+                        <div>
+                            <h3 class="text-xl font-semibold text-yellow-400 mb-4">In Progress</h3>
+                            <div class="space-y-4">${inProgress.length ? inProgress.map(AssignmentItem).join('') : `<p class="${state.theme === 'dark' ? 'text-gray-500' : 'text-gray-500'}">No assignments in progress.</p>`}</div>
+                        </div>
+                         <div>
+                            <h3 class="text-xl font-semibold text-blue-400 mb-4">Upcoming</h3>
+                            <div class="space-y-4">${upcoming.length ? upcoming.map(AssignmentItem).join('') : `<p class="${state.theme === 'dark' ? 'text-gray-500' : 'text-gray-500'}">No upcoming assignments.</p>`}</div>
+                        </div>
+                         <div>
+                            <h3 class="text-xl font-semibold text-green-400 mb-4">Completed</h3>
+                            <div class="space-y-4">${completed.length ? completed.map(AssignmentItem).join('') : `<p class="${state.theme === 'dark' ? 'text-gray-500' : 'text-gray-500'}">No completed assignments.</p>`}</div>
+                        </div>
+                    </div>
+                 </div>
+            `;
+        };
+        
+        const TeacherAssignments = () => `
+            <div>
+                <h2 class="text-3xl font-bold ${state.theme === 'dark' ? 'text-white' : 'text-gray-900'} mb-2">Manage Assignments</h2>
+                <p class="${state.theme === 'dark' ? 'text-gray-400' : 'text-gray-600'} mb-8">Create and review assignments for your class.</p>
+                <button data-action="show-create-assignment-modal" class="mb-8 inline-flex items-center px-6 py-3 bg-blue-500 text-white font-semibold rounded-lg hover:bg-blue-600">
+                    ${icons.plusCircle} <span class="ml-2">Create New Assignment</span>
+                </button>
+                <div class="${state.theme === 'dark' ? 'bg-gray-800' : 'bg-white'} rounded-lg shadow-sm p-6">
+                   <h3 class="text-xl font-semibold mb-4 ${state.theme === 'dark' ? 'text-gray-300' : 'text-gray-800'}">Created Assignments</h3>
+                    <div class="space-y-4">
+                       ${mockData.assignments.map(a => `
+                            <div class="flex items-center justify-between p-4 ${state.theme === 'dark' ? 'bg-gray-700' : 'bg-gray-50'} rounded-lg flex-wrap">
+                               <div class="mb-2 sm:mb-0">
+                                   <p class="font-semibold ${state.theme === 'dark' ? 'text-white' : 'text-gray-900'}">${a.title}</p>
+                                   <p class="text-sm ${state.theme === 'dark' ? 'text-gray-400' : 'text-gray-600'}">Due: ${a.dueDate} | Submissions: 0</p>
+                               </div>
+                               <div class="flex space-x-2">
+                                   <button class="text-blue-400 hover:text-blue-300 text-sm font-semibold">View Submissions</button>
+                               </div>
+                            </div>
+                       `).join('')}
+                    </div>
+                </div>
+            </div>
+        `;
+
+        const AiAssistant = () => `
+             <div>
+                <h2 class="text-3xl font-bold ${state.theme === 'dark' ? 'text-white' : 'text-gray-900'} mb-2">AI Doubt Assistant</h2>
+                <p class="${state.theme === 'dark' ? 'text-gray-400' : 'text-gray-600'} mb-8">Have a question? Ask me anything!</p>
+                <div class="max-w-2xl mx-auto">
+                    <div class="flex">
+                        <input
+                            id="ai-question-input"
+                            type="text"
+                            value="${state.ai.question}"
+                            oninput="state.ai.question = this.value"
+                            placeholder="e.g., Explain Newton's first law"
+                            class="flex-grow p-4 ${state.theme === 'dark' ? 'bg-gray-700 border-gray-600' : 'bg-white border-gray-300'} rounded-l-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                        />
+                        <button
+                            data-action="ask-ai"
+                            ${state.ai.loading ? 'disabled' : ''}
+                            class="px-8 py-4 bg-blue-600 text-white font-semibold rounded-r-lg hover:bg-blue-700 disabled:bg-blue-400"
+                        >
+                            ${state.ai.loading ? 'Thinking...' : 'Ask'}
+                        </button>
+                    </div>
+                    ${state.ai.error ? `<p class="mt-4 text-red-500">${state.ai.error}</p>` : ''}
+                    ${state.ai.answer ? `
+                        <div class="mt-6 p-6 ${state.theme === 'dark' ? 'bg-gray-800' : 'bg-white'} rounded-lg shadow-sm">
+                            <p class="${state.theme === 'dark' ? 'text-gray-300' : 'text-gray-700'} whitespace-pre-wrap">${state.ai.answer}</p>
+                        </div>` 
+                    : ''}
+                </div>
+            </div>
+        `;
+
+        const ProfilePage = () => {
+            const user = state.user;
+            const joinDate = new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' }); // Mock join date
+
+            const studentProgress = `
+                <div class="mt-8">
+                    <h3 class="text-xl font-semibold ${state.theme === 'dark' ? 'text-gray-300' : 'text-gray-800'} mb-4">My Progress</h3>
+                    <div class="space-y-4">
+                        <div>
+                            <p class="mb-1">Mathematics</p>
+                            <div class="w-full ${state.theme === 'dark' ? 'bg-gray-700' : 'bg-gray-200'} rounded-full h-2.5">
+                                <div class="bg-blue-600 h-2.5 rounded-full" style="width: 75%"></div>
+                            </div>
+                        </div>
+                        <div>
+                            <p class="mb-1">Science</p>
+                            <div class="w-full ${state.theme === 'dark' ? 'bg-gray-700' : 'bg-gray-200'} rounded-full h-2.5">
+                                <div class="bg-green-500 h-2.5 rounded-full" style="width: 45%"></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            `;
+
+            const teacherClasses = `
+                <div class="mt-8">
+                     <h3 class="text-xl font-semibold ${state.theme === 'dark' ? 'text-gray-300' : 'text-gray-800'} mb-4">My Classes</h3>
+                     <div class="space-y-2">
+                        <p class="p-4 ${state.theme === 'dark' ? 'bg-gray-700' : 'bg-gray-50'} rounded-lg">Calculus 101</p>
+                        <p class="p-4 ${state.theme === 'dark' ? 'bg-gray-700' : 'bg-gray-50'} rounded-lg">Physics for Beginners</p>
+                     </div>
+                </div>
+            `;
+            
+            return `
+                <div>
+                    <h2 class="text-3xl font-bold ${state.theme === 'dark' ? 'text-white' : 'text-gray-900'} mb-8">My Profile</h2>
+                    <div class="${state.theme === 'dark' ? 'bg-gray-800' : 'bg-white'} p-8 rounded-lg shadow-sm">
+                        <div class="flex flex-col sm:flex-row items-center space-y-4 sm:space-y-0 sm:space-x-6">
+                            <img src="https://i.pravatar.cc/150?u=${user.id}" alt="User Avatar" class="w-24 h-24 rounded-full" />
+                            <div>
+                                <h2 class="text-2xl font-bold ${state.theme === 'dark' ? 'text-white' : 'text-gray-900'}">${user.name}</h2>
+                                <p class="text-md ${state.theme === 'dark' ? 'text-gray-400' : 'text-gray-600'} capitalize">${user.role}</p>
+                            </div>
+                        </div>
+                        <div class="border-t ${state.theme === 'dark' ? 'border-gray-700' : 'border-gray-200'} my-6"></div>
+                        
+                        <div>
+                            <h3 class="text-xl font-semibold ${state.theme === 'dark' ? 'text-gray-300' : 'text-gray-800'} mb-4">Personal Information</h3>
+                            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                <p><span class="font-semibold">Email:</span> ${user.email}</p>
+                                <p><span class="font-semibold">Joined:</span> ${joinDate}</p>
+                            </div>
+                        </div>
+
+                         <div class="border-t ${state.theme === 'dark' ? 'border-gray-700' : 'border-gray-200'} my-6"></div>
+
+                        <div>
+                             <h3 class="text-xl font-semibold ${state.theme === 'dark' ? 'text-gray-300' : 'text-gray-800'} mb-4">Change Password</h3>
+                             <form class="space-y-4 max-w-sm">
+                                <input type="password" placeholder="Current Password" class="w-full px-4 py-2 ${state.theme === 'dark' ? 'bg-gray-700 border-gray-600' : 'bg-gray-50 border-gray-300'} rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500" />
+                                <input type="password" placeholder="New Password" class="w-full px-4 py-2 ${state.theme === 'dark' ? 'bg-gray-700 border-gray-600' : 'bg-gray-50 border-gray-300'} rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500" />
+                                <button type="submit" class="px-6 py-2 bg-blue-500 text-white font-semibold rounded-lg hover:bg-blue-600">Update Password</button>
+                             </form>
+                        </div>
+                        
+                        ${user.role === 'student' ? studentProgress : teacherClasses}
+                    </div>
+                </div>
+            `;
+        };
+        
+        const Modal = (content) => `
+             <div class="fixed inset-0 z-50 flex items-center justify-center modal-backdrop">
+                <div class="${state.theme === 'dark' ? 'bg-gray-800 text-gray-200' : 'bg-white text-gray-800'} w-full max-w-2xl m-4 p-8 rounded-lg shadow-xl relative animate-fade-in-up">
+                    <button data-action="close-modal" class="absolute top-4 right-4 ${state.theme === 'dark' ? 'text-gray-500 hover:text-white' : 'text-gray-400 hover:text-gray-800'}">
+                        ${icons.x}
+                    </button>
+                    ${content}
+                </div>
+             </div>
+        `;
+
+        const MaterialDetailsModal = (material) => Modal(`
+            <h2 class="text-2xl font-bold ${state.theme === 'dark' ? 'text-white' : 'text-gray-900'} mb-4">${material.title}</h2>
+            <p class="text-sm ${state.theme === 'dark' ? 'text-gray-400' : 'text-gray-600'} mb-4">${material.subject} | ${material.readTime} mins read</p>
+            <div class="${state.theme === 'dark' ? 'bg-gray-700' : 'bg-gray-100'} p-4 rounded-lg mb-6 max-h-60 overflow-y-auto">
+                <p>${material.content}</p>
+            </div>
+            <button class="px-6 py-2 bg-blue-500 text-white font-semibold rounded-lg hover:bg-blue-600">Download ${material.type}</button>
+        `);
+        
+        const AssignmentDetailsModal = (assignment) => Modal(`
+            <h2 class="text-2xl font-bold ${state.theme === 'dark' ? 'text-white' : 'text-gray-900'} mb-4">${assignment.title}</h2>
+            <p class="text-sm ${state.theme === 'dark' ? 'text-gray-400' : 'text-gray-600'} mb-4">${assignment.subject} | Due: ${assignment.dueDate}</p>
+             <div class="${state.theme === 'dark' ? 'bg-gray-700' : 'bg-gray-100'} p-4 rounded-lg mb-6 max-h-60 overflow-y-auto">
+                <p>${assignment.details}</p>
+            </div>
+            ${assignment.status !== 'Completed' ? `<button class="px-6 py-2 bg-blue-500 text-white font-semibold rounded-lg hover:bg-blue-600">${assignment.status === 'In Progress' ? 'Continue Assignment' : 'Start Assignment'}</button>` : '<p class="text-green-400 font-bold">Assignment Completed</p>'}
+        `);
+
+        const UploadMaterialModal = () => Modal(`
+             <h2 class="text-2xl font-bold ${state.theme === 'dark' ? 'text-white' : 'text-gray-900'} mb-6">Upload New Material</h2>
+             <form class="space-y-4">
+                <input type="text" placeholder="Title" class="w-full px-4 py-3 ${state.theme === 'dark' ? 'text-gray-200 bg-gray-700 border-gray-600' : 'text-gray-800 bg-gray-50 border-gray-300'} rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+                <input type="text" placeholder="Subject" class="w-full px-4 py-3 ${state.theme === 'dark' ? 'text-gray-200 bg-gray-700 border-gray-600' : 'text-gray-800 bg-gray-50 border-gray-300'} rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+                <textarea placeholder="Description..." rows="4" class="w-full px-4 py-3 ${state.theme === 'dark' ? 'text-gray-200 bg-gray-700 border-gray-600' : 'text-gray-800 bg-gray-50 border-gray-300'} rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"></textarea>
+                <input type="file" class="w-full ${state.theme === 'dark' ? 'text-gray-400' : 'text-gray-500'} file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-sm file:font-semibold file:bg-blue-100 file:text-blue-700 hover:file:bg-blue-200">
+                 <button type="submit" class="px-6 py-3 bg-blue-500 text-white font-semibold rounded-lg hover:bg-blue-600">Upload</button>
+             </form>
+        `);
+        
+        const CreateAssignmentModal = () => Modal(`
+             <h2 class="text-2xl font-bold ${state.theme === 'dark' ? 'text-white' : 'text-gray-900'} mb-6">Create New Assignment</h2>
+             <form class="space-y-4">
+                <input type="text" placeholder="Assignment Title" class="w-full px-4 py-3 ${state.theme === 'dark' ? 'text-gray-200 bg-gray-700 border-gray-600' : 'text-gray-800 bg-gray-50 border-gray-300'} rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+                <input type="text" placeholder="Subject" class="w-full px-4 py-3 ${state.theme === 'dark' ? 'text-gray-200 bg-gray-700 border-gray-600' : 'text-gray-800 bg-gray-50 border-gray-300'} rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+                 <input type="date" placeholder="Due Date" class="w-full px-4 py-3 ${state.theme === 'dark' ? 'text-gray-200 bg-gray-700 border-gray-600' : 'text-gray-800 bg-gray-50 border-gray-300'} rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+                <textarea placeholder="Details and Instructions..." rows="4" class="w-full px-4 py-3 ${state.theme === 'dark' ? 'text-gray-200 bg-gray-700 border-gray-600' : 'text-gray-800 bg-gray-50 border-gray-300'} rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"></textarea>
+                 <button type="submit" class="px-6 py-3 bg-blue-500 text-white font-semibold rounded-lg hover:bg-blue-600">Create</button>
+             </form>
+        `);
+
+
+        const Dashboard = () => {
+            const renderContent = () => {
+                switch (state.activeView) {
+                    case 'dashboard':
+                        return state.user.role === 'student' ? StudentDashboard() : TeacherDashboard();
+                    case 'materials': 
+                        return state.user.role === 'student' ? StudentMaterials() : TeacherMaterials();
+                    case 'assignments':
+                         return state.user.role === 'student' ? StudentAssignments() : TeacherAssignments();
+                    case 'ai-assistant': return AiAssistant();
+                    case 'profile': return ProfilePage();
+                    default:
+                        return state.user.role === 'student' ? StudentDashboard() : TeacherDashboard();
+                }
+            };
+
+            return `
+                <div class="flex h-screen">
+                    ${Sidebar()}
+                    <main class="flex-1 p-4 sm:p-8 overflow-y-auto">
+                        ${renderContent()}
+                    </main>
+                </div>
+            `;
+        };
+
+
+        // --- RENDER & EVENT HANDLING ---
+        const root = document.getElementById('app-root');
+        const modalRoot = document.getElementById('modal-root');
+
+        const render = () => {
+            if (state.isLoading) {
+                root.innerHTML = `<div class="flex items-center justify-center min-h-screen">Loading...</div>`;
+                return;
+            }
+            root.innerHTML = state.user ? Dashboard() : AuthScreen();
+            
+            if (state.modal.isOpen) {
+                modalRoot.innerHTML = state.modal.content;
+            } else {
+                modalRoot.innerHTML = '';
+            }
+        };
+
+        const openModal = (content) => {
+            state.modal.isOpen = true;
+            state.modal.content = content;
+            render();
+        };
+
+        const closeModal = () => {
+            state.modal.isOpen = false;
+            state.modal.content = '';
+            render();
+        };
+        
+        document.addEventListener('submit', async e => {
+            if (e.target.id === 'auth-form') {
+                e.preventDefault();
+                state.auth.loading = true;
+                state.auth.error = '';
+                render();
+
+                const { name, email, password, role } = e.target.elements;
+                const endpoint = state.auth.isLoginMode ? '/auth/login' : '/auth/signup';
+                const body = state.auth.isLoginMode 
+                    ? { email: email.value, password: password.value }
+                    : { name: name.value, email: email.value, password: password.value, role: role.value };
+
+                try {
+                    // MOCK SUCCESSFUL LOGIN FOR DEMO
+                    if (body.email && body.password) {
+                         const mockUser = {
+                            id: 'mock123',
+                            name: body.name || 'Demo User',
+                            email: body.email,
+                            role: body.role || 'student'
+                        };
+                        localStorage.setItem('token', 'mock-token');
+                        localStorage.setItem('user', JSON.stringify(mockUser));
+                        state.user = mockUser;
+                    } else {
+                        throw new Error("Missing fields");
+                    }
+                } catch (err) {
+                    state.auth.error = 'Mock login failed. Please fill all fields.';
+                } finally {
+                    state.auth.loading = false;
+                    render();
+                }
+            }
+        });
+
+        document.addEventListener('click', async e => {
+            const actionTarget = e.target.closest('[data-action]');
+            if (!actionTarget) return;
+
+            const action = actionTarget.dataset.action;
+
+            switch(action) {
+                case 'toggle-auth-mode':
+                    state.auth.isLoginMode = !state.auth.isLoginMode;
+                    state.auth.error = '';
+                    render();
+                    break;
+                case 'logout':
+                    localStorage.removeItem('token');
+                    localStorage.removeItem('user');
+                    state.user = null;
+                    state.activeView = 'dashboard';
+                    render();
+                    break;
+                case 'navigate':
+                    state.activeView = actionTarget.dataset.view;
+                    render();
+                    break;
+                case 'ask-ai':
+                    const questionInput = document.getElementById('ai-question-input');
+                    if (!questionInput || !questionInput.value.trim()) return;
+                    
+                    state.ai.question = questionInput.value;
+                    state.ai.loading = true;
+                    state.ai.answer = '';
+                    state.ai.error = '';
+                    render();
+                    
+                    try {
+                        const token = localStorage.getItem('token');
+                        const response = await fetch(`${API_BASE_URL}/ask`, {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}`},
+                            body: JSON.stringify({ question: questionInput.value }),
+                        });
+                        const data = await response.json();
+                        if (response.ok) {
+                            state.ai.answer = data.answer;
+                        } else {
+                            state.ai.error = data.error || 'Failed to get an answer.';
+                        }
+                    } catch (err) {
+                        state.ai.error = 'Could not connect to the AI service.';
+                    } finally {
+                        state.ai.loading = false;
+                        render();
+                    }
+                    break;
+                case 'close-modal':
+                    closeModal();
+                    break;
+                case 'show-material-details': {
+                    const id = parseInt(actionTarget.dataset.id);
+                    const material = mockData.materials.find(m => m.id === id);
+                    if (material) openModal(MaterialDetailsModal(material));
+                    break;
+                }
+                case 'show-assignment-details': {
+                    const id = parseInt(actionTarget.dataset.id);
+                    const assignment = mockData.assignments.find(a => a.id === id);
+                    if (assignment) openModal(AssignmentDetailsModal(assignment));
+                    break;
+                }
+                case 'show-upload-material-modal':
+                     openModal(UploadMaterialModal());
+                     break;
+                case 'show-create-assignment-modal':
+                     openModal(CreateAssignmentModal());
+                     break;
+                case 'toggle-theme':
+                    state.theme = state.theme === 'dark' ? 'light' : 'dark';
+                    localStorage.setItem('theme', state.theme);
+                    applyTheme();
+                    render();
+                    break;
+            }
+        });
+
+        // --- INITIALIZATION ---
+        const init = () => {
+            const token = localStorage.getItem('token');
+            const storedUser = localStorage.getItem('user');
+            if (token && storedUser) {
+                state.user = JSON.parse(storedUser);
+            }
+            state.isLoading = false;
+            applyTheme();
+            render();
+        };
+
+        init();
+    </script>
 </body>
 </html>
